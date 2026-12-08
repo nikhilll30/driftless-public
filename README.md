@@ -19,7 +19,7 @@ Multi-turn image editing models take unwanted liberties: ask for a red jacket an
 | C · 5-turn chains | raw Klein | 30 | 100% | 8.3 | 0.0001 | 77% | 0.007 | 9 s |
 | C · 5-turn chains | Driftless | 30 | 100% | 8.0 | 0.0049 | 50% | 0.008 | 11 s |
 
-**What this says:** FLUX 3 Klein already drifts very little on its own. On this dataset, raw unboxed edits drifted less than the guarded pipeline, and identity held up across chains (mean DINO similarity to the original image ≈ 0.96 in both modes). The guard stays useful as a safety net: it repaired 2 of 16 B edits and 1 of 30 C turns that leaked. But the main win here is cost, not drift. Full tables and every image are in `evals/results/report.html` on the `eval-results` branch.
+**What this says:** FLUX 3 Klein already drifts very little on its own. On this dataset, raw unboxed edits drifted less than the guarded pipeline, and identity held up across chains (mean DINO similarity to the original image ≈ 0.96 in both modes). The guard stays useful as a safety net: it repaired 2 of 16 B edits and 1 of 30 C turns that leaked. But the main win here is cost, not drift. Full tables and every image are in [`evals/results/report.html`](evals/results/report.html).
 <!-- RESULTS:END -->
 
 ## How it works
@@ -90,7 +90,7 @@ Three suites compare raw Klein against Driftless on a fixed, seeded synthetic da
 
 Run them from the GitHub app: **Actions → Run evals → Run workflow** (defaults: all suites,
 16 cases, 6 chains, $2 cap). The first run builds the dataset (about $0.15). Results go to
-the run summary, the `eval-results` branch (`evals/results/report.html` is a self-contained
+the run summary, `evals/results/` ([`report.html`](evals/results/report.html) is a self-contained
 mobile report) and the run's artifact. Paid calls only ever run in this owner-triggered
 workflow. Tests are fully offline.
 
