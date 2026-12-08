@@ -1,0 +1,8 @@
+.git
+.venv
+data
+logs
+.cache
+evals
+tests
+.env

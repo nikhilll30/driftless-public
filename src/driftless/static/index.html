@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driftless · image edits that don't drift</title>
+<style>
+  :root { --bg:#f4f1ec; --card:#fff; --ink:#1d1b18; --muted:#6b655c; --line:#e4ded4;
+          --accent:#2f5d50; --warn:#9a4d00; --bad:#a32b2b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151412; --card:#1f1d1a; --ink:#f1ece4; --muted:#a39b8f; --line:#34302a;
+            --accent:#7fbfa9; --warn:#e2a35a; --bad:#e07a7a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 80px; }
+  h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.02em; }
+  .tag { color: var(--muted); margin: 4px 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  label { font-weight: 600; font-size: .9rem; display:block; margin-bottom: 6px; }
+  input[type=text], input[type=password], textarea { width:100%; padding:12px; border-radius:10px; border:1px solid var(--line);
+         background: var(--bg); color: var(--ink); font: inherit; }
+  textarea { resize: vertical; min-height: 64px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: progress; }
+  .row { display:flex; gap: 10px; align-items:center; flex-wrap: wrap; margin-top: 10px; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .err { color: var(--bad); font-weight: 600; }
+  .compare { position: relative; border-radius: 10px; overflow: hidden; background:#000; touch-action: pan-y; }
+  .compare img { display:block; width:100%; height:auto; }
+  .compare .after { position:absolute; inset:0; clip-path: inset(0 0 0 50%); }
+  .compare .after img { height: 100%; object-fit: contain; }
+  .compare .bar { position:absolute; top:0; bottom:0; left:50%; width:2px; background:#fff; box-shadow:0 0 6px #0008; pointer-events:none; }
+  .compare .lbl { position:absolute; top:8px; font-size:.75rem; background:#000a; color:#fff; padding:2px 8px; border-radius: 99px; }
+  .compare input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor: ew-resize; margin:0; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stat { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+  .stat b { display:block; font-size: 1.05rem; }
+  .stat span { color: var(--muted); font-size: .78rem; }
+  .pill { display:inline-block; font-size:.78rem; font-weight:700; padding: 2px 10px; border-radius:99px; }
+  .ok { background: #2f5d5022; color: var(--accent); } .no { background:#a32b2b22; color: var(--bad); }
+  .rep { background:#9a4d0022; color: var(--warn); }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--muted); }
+  .attempts { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap: 8px; margin-top: 8px; }
+  .attempts figure { margin:0; font-size:.78rem; color: var(--muted); }
+  .attempts img { width:100%; border-radius: 8px; }
+  #preview { max-width: 100%; border-radius: 10px; margin-top: 10px; display:none; }
+  .spinner { display:inline-block; width:16px; height:16px; border:2px solid #fff6; border-top-color:#fff; border-radius:50%; animation: spin 1s linear infinite; vertical-align: -3px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Driftless</h1>
+  <p class="tag">Image edits that don't drift. Every edit is boxed, judged and checked pixel-by-pixel outside the edited region.</p>
+
+  <section class="card" id="start">
+    <label for="file">1 · Pick a photo</label>
+    <input type="file" id="file" accept="image/*">
+    <img id="preview" alt="Selected photo">
+    <div id="codeRow" style="display:none; margin-top:12px">
+      <label for="code">Access code</label>
+      <input type="password" id="code" autocomplete="off" placeholder="Ask the owner">
+    </div>
+    <div class="row"><button id="startBtn" disabled>Start session</button><span class="muted" id="budget"></span></div>
+    <p class="err" id="startErr"></p>
+  </section>
+
+  <section class="card" id="editor" style="display:none">
+    <label for="instr">2 · Describe one change</label>
+    <textarea id="instr" maxlength="500" placeholder="e.g. make the jacket red"></textarea>
+    <div class="row">
+      <button id="editBtn">Edit</button>
+      <label class="muted" style="font-weight:400;margin:0"><input type="checkbox" id="guard" checked> Drift guard</label>
+      <span class="muted" id="total"></span>
+    </div>
+    <p class="err" id="editErr"></p>
+  </section>
+
+  <div id="timeline"></div>
+  <p class="muted">Turn the guard off to see what the raw model does with the same request.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let session = null, imageData = null;
+// Bumped when a new photo is picked; a start response for an older photo is ignored.
+let gen = 0;
+const fmt = (v, d = 3) => v === null || v === undefined ? "—" : Number(v).toFixed(d);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, body) {
+  const headers = { "Content-Type": "application/json" };
+  const code = $("code").value || localStorage.getItem("driftless-code") || "";
+  if (code) { headers["X-Access-Code"] = code; localStorage.setItem("driftless-code", code); }
+  // Every call carries the code, GETs included: history and photos are guarded too.
+  const res = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+async function health() {
+  try {
+    const h = await api("/healthz");
+    $("budget").textContent = `Demo budget today: $${fmt(h.spent_today_usd, 2)} of $${fmt(h.daily_budget_usd, 2)}`;
+    $("codeRow").style.display = h.access_code_required ? "block" : "none";
+    $("code").value = localStorage.getItem("driftless-code") || "";
+  } catch (e) {}
+}
+
+$("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  const img = new Image(); img.src = URL.createObjectURL(file); await img.decode();
+  const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  imageData = canvas.toDataURL("image/jpeg", 0.92);
+  URL.revokeObjectURL(img.src);
+  // A new photo ends the old session, so Edit can never run on the previous image.
+  gen++; session = null; history.replaceState(null, "", location.pathname);
+  $("editor").style.display = "none"; $("timeline").innerHTML = ""; $("editErr").textContent = "";
+  $("preview").src = imageData; $("preview").style.display = "block"; $("startBtn").disabled = false;
+});
+
+$("startBtn").addEventListener("click", async () => {
+  $("startErr").textContent = ""; $("startBtn").disabled = true;
+  const myGen = gen;
+  try {
+    const started = await api("/sessions", { image: imageData });
+    if (myGen !== gen) return;
+    session = started;
+    history.replaceState(null, "", `#${session.session_id}`);
+    $("editor").style.display = "block"; render();
+  } catch (e) {
+    if (myGen !== gen) return;
+    $("startErr").textContent = e instanceof TypeError
+      ? "Upload didn't reach the server. Check your connection and tap Start session again."
+      : e.message;
+  }
+  $("startBtn").disabled = false;
+});
+
+$("editBtn").addEventListener("click", async () => {
+  const instruction = $("instr").value.trim(); if (!instruction || !session) return;
+  $("editErr").textContent = ""; const btn = $("editBtn"); btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Editing… (30–90 s)';
+  const id = session.session_id, before = session.turns.length;
+  // Results only apply while this session is still the open one.
+  const current = () => session !== null && session.session_id === id;
+  try {
+    const updated = await api(`/sessions/${id}/edit`, { instruction, use_guard: $("guard").checked });
+    if (current()) { session = updated; $("instr").value = ""; render(); }
+    health();
+  } catch (e) {
+    if (e instanceof TypeError) {
+      // Phones drop long requests; the server keeps working, so wait for the turn to land.
+      $("editErr").textContent = "Connection dropped, still waiting for the result…";
+      for (let i = 0; i < 36; i++) {
+        await new Promise(r => setTimeout(r, 5000));
+        if (!current()) break;
+        try {
+          const s = await api(`/sessions/${id}`);
+          if (!current()) break;
+          if (s.turns.length > before) { session = s; $("instr").value = ""; render(); health(); $("editErr").textContent = ""; break; }
+        } catch (_) {}
+        if (i === 35) $("editErr").textContent = "No result after 3 minutes. Reload the page to check.";
+      }
+    } else {
+      if (current()) $("editErr").textContent = e.message;
+      // A budget stop can still have saved a paid attempt; show it instead of hiding it.
+      try { const s = await api(`/sessions/${id}`); if (current()) { session = s; render(); } } catch (_) {}
+    }
+  }
+  btn.disabled = false; btn.textContent = "Edit";
+});
+
+function compare(before, after) {
+  const id = "c" + Math.random().toString(36).slice(2);
+  setTimeout(() => {
+    const el = document.getElementById(id); if (!el) return;
+    const input = el.querySelector("input");
+    input.addEventListener("input", () => {
+      el.querySelector(".after").style.clipPath = `inset(0 0 0 ${input.value}%)`;
+      el.querySelector(".bar").style.left = input.value + "%";
+    });
+  });
+  return `<div class="compare" id="${id}"><img src="${before}" alt="Before">
+    <div class="after"><img src="${after}" alt="After"></div><div class="bar"></div>
+    <span class="lbl" style="left:8px">Before</span><span class="lbl" style="right:8px">After</span>
+    <input type="range" min="0" max="100" value="50" aria-label="Before/after slider"></div>`;
+}
+
+function render() {
+  if (!session) return;
+  $("total").textContent = `Session cost: $${fmt(session.total_cost_usd, 4)}`;
+  const turns = session.turns.map((t, i) => {
+    const s = t.summary;
+    const status = s.accepted ? '<span class="pill ok">Accepted</span>' : '<span class="pill no">Best effort</span>';
+    const repaired = s.repaired ? ' <span class="pill rep">Repaired locally</span>' : "";
+    const attempts = t.attempts.map((a, j) => `<figure><img src="${a.output_url}" alt="Attempt ${j + 1}">
+      Attempt ${j + 1}${a.repaired ? " · repaired" : ""} · score ${a.verdict.score}<br>${esc(a.verdict.reason)}</figure>`).join("");
+    return `<section class="card"><div class="row" style="margin:0 0 10px;justify-content:space-between">
+      <strong>Turn ${i + 1}: ${esc(t.instruction)}</strong><span>${status}${repaired}</span></div>
+      ${compare(t.source_url, t.final_url)}
+      <div class="stats">
+        <div class="stat"><b>${s.score}/10</b><span>Judge score</span></div>
+        <div class="stat"><b>${fmt(s.lpips_outside)}</b><span>LPIPS outside box (0 = untouched)</span></div>
+        <div class="stat"><b>${s.pixel_identical_outside === true ? "Yes" : s.pixel_identical_outside === false ? "No" : "—"}</b><span>Outside pixels identical</span></div>
+        <div class="stat"><b>${fmt(s.dino_similarity)}</b><span>Identity similarity</span></div>
+        <div class="stat"><b>${s.attempts}</b><span>Attempts</span></div>
+        <div class="stat"><b>$${fmt(s.cost_usd, 4)}</b><span>Cost</span></div>
+      </div>
+      <p class="muted">${esc(s.reason)}</p>
+      <details><summary>All attempts</summary><div class="attempts">${attempts}</div></details></section>`;
+  }).reverse().join("");
+  $("timeline").innerHTML = turns;
+}
+
+(async () => {
+  await health();
+  const id = location.hash.slice(1);
+  if (id) {
+    try { session = await api(`/sessions/${id}`); $("editor").style.display = "block"; render(); }
+    catch (e) { history.replaceState(null, "", location.pathname); }
+  }
+})();
+</script>
+</body>
+</html>

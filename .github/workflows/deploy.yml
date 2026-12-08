@@ -1,0 +1,64 @@
+name: Deploy to Cloud Run
+# Owner-triggered. Builds the Dockerfile with Cloud Build and deploys a scale-to-zero service.
+# Auth uses Workload Identity Federation: no long-lived Google key is stored in GitHub.
+# Repository variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_DEPLOY_SA, GCP_DATA_BUCKET,
+#   optional GCP_REGION (default us-central1)
+# Set these as repository variables; there are no built-in defaults.
+# DATA_DIR is a Cloud Storage volume, so sessions and the cost log (and with it the daily
+# spend ceiling) survive scale-to-zero and restarts.
+# Secrets: BFL_API_KEY, ANTHROPIC_API_KEY, DEMO_ACCESS_CODE (required: it guards sessions and photos).
+on:
+  workflow_dispatch:
+    inputs:
+      daily_budget_usd:
+        description: Daily spend ceiling for the public demo (USD)
+        type: number
+        default: 1
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      BUCKET: ${{ vars.GCP_DATA_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy (paid infrastructure, free tier when idle)
+        env:
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ACCESS_CODE: ${{ secrets.DEMO_ACCESS_CODE }}
+          BUDGET: ${{ inputs.daily_budget_usd }}
+        run: |
+          # The demo is public; without an access code anyone with the link can read sessions.
+          if [ -z "$ACCESS_CODE" ]; then
+            echo "::error::Set the DEMO_ACCESS_CODE repository secret before deploying."
+            exit 1
+          fi
+          printf 'BFL_API_KEY: "%s"\nANTHROPIC_API_KEY: "%s"\nACCESS_CODE: "%s"\nDAILY_BUDGET_USD: "%s"\n' \
+            "$BFL_API_KEY" "$ANTHROPIC_API_KEY" "$ACCESS_CODE" "$BUDGET" > "$RUNNER_TEMP/env.yaml"
+          gcloud run deploy driftless \
+            --project "$PROJECT" --region "$REGION" --source . \
+            --allow-unauthenticated --memory 2Gi --cpu 1 --timeout 600 \
+            --min-instances 0 --max-instances 1 --concurrency 4 \
+            --execution-environment gen2 --cpu-boost --no-cpu-throttling \
+            --add-volume "name=data,type=cloud-storage,bucket=$BUCKET" \
+            --add-volume-mount "volume=data,mount-path=/data" \
+            --env-vars-file "$RUNNER_TEMP/env.yaml" --quiet
+          rm -f "$RUNNER_TEMP/env.yaml"
+          URL=$(gcloud run services describe driftless --project "$PROJECT" --region "$REGION" --format 'value(status.url)')
+          echo "### Deployed: $URL" >> "$GITHUB_STEP_SUMMARY"

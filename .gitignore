@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+data/
+logs/
+evals/results/*.json
+!evals/results/.gitkeep
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+evals/results/*.html
+evals/results/*.md
+.cache/

@@ -1,0 +1,11 @@
+services:
+  driftless:
+    build: .
+    ports: ["8000:7860"]
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      COST_LOG_PATH: /data/logs/costs.jsonl
+    volumes: ["driftless-data:/data"]
+volumes:
+  driftless-data:
