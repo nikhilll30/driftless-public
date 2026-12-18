@@ -1,8 +1,8 @@
 # Driftless
 
-**Image edits that don't drift.**
+**Measure and repair drift in image edits.**
 
-Multi-turn image editing models take unwanted liberties: ask for a red jacket and the lighting, the face, or the background quietly change too, and the drift compounds turn after turn. Driftless turns a plain-language edit into a tight region edit on FLUX 3 Image Klein, measures drift outside that region with free local metrics, repairs or retries until the edit is right, and guarantees the rest of the image is untouched.
+Multi-turn image editing models take unwanted liberties: ask for a red jacket and the lighting, the face, or the background quietly change too, and the drift compounds turn after turn. Driftless uses FLUX 3 Image Klein to edit images from plain-language instructions. It measures changes outside the edit region and can repair them. In the evaluation below, the guard repaired 2 of 16 single edits and 1 of 30 chain turns, though raw Klein preserved more outside the edit overall.
 
 **About $0.008 per edit.** The first full three-suite eval cost $1.05 including building the dataset, and runs are hard-capped at $2.
 
